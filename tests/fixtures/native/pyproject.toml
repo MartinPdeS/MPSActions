@@ -9,7 +9,7 @@ description = "Integration fixture for MPSActions native releases."
 requires-python = ">=3.11"
 
 [project.optional-dependencies]
-testing = ["pytest>=8,<10"]
+testing = ["martinpdes-maintenance[testing]==0.2.4"]
 
 [tool.scikit-build]
 wheel.packages = ["src/mps_fixture_native"]
