@@ -90,7 +90,6 @@ jobs:
           git switch --force-create "$DOCUMENTATION_BRANCH" "origin/$DOCUMENTATION_BRANCH"
         else
           git switch --orphan "$DOCUMENTATION_BRANCH"
-          git rm -rf .
         fi
     - name: Update versioned documentation and version switcher
       run: |
