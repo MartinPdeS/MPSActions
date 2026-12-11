@@ -39,13 +39,14 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment_retry.outputs.page_url || steps.deployment.outputs.page_url }}
     env:
       MPS_RETRIES: ${{ inputs.download_retries }}
       MPS_RETRY_DELAY: ${{ inputs.retry_delay_seconds }}
       DOCUMENTATION_BRANCH: ${{ inputs.documentation_branch }}
       BASE_URL: ${{ inputs.base_url }}
       RETAIN_VERSIONS: ${{ inputs.retain_versions }}
+      PAGES_ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
     steps:
     - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
       with:
@@ -153,10 +154,29 @@ jobs:
       uses: actions/upload-pages-artifact@v5
       with:
         path: site
+        name: ${{ env.PAGES_ARTIFACT_NAME }}
     - name: Deploy GitHub Pages site
       if: steps.pages.outputs.workflow == 'true'
       id: deployment
+      continue-on-error: true
       uses: actions/deploy-pages@v5
+      with:
+        artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
+    # GitHub Pages may temporarily miss a just-uploaded artifact (actions/deploy-pages#451).
+    # The action sets page_url after creating a deployment, before polling its status.
+    - name: Wait for GitHub Pages artifact visibility
+      id: wait_for_pages_artifact
+      if: steps.deployment.outcome == 'failure' && steps.deployment.outputs.page_url == ''
+      run: sleep 60
+    - name: Retry GitHub Pages deployment
+      if: steps.wait_for_pages_artifact.outcome == 'success'
+      id: deployment_retry
+      uses: actions/deploy-pages@v5
+      with:
+        artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
+    - name: Report failed GitHub Pages deployment
+      if: steps.deployment.outcome == 'failure' && steps.deployment.outputs.page_url != ''
+      run: exit 1
     - name: Summarize documentation deployment
       if: always()
       env:

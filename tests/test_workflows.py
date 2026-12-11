@@ -134,6 +134,37 @@ def test_documentation_preview_is_read_only_and_deployment_reuses_html():
     assert deploy['jobs']['deploy']['concurrency']['cancel-in-progress'] is False
 
 
+
+def test_pages_retries_before_deployment_creation_using_the_same_artifact():
+    """Check Pages retries and artifact selection across workflow attempts."""
+    deployment_job = workflow('deploy_documentation.yml')['jobs']['deploy']
+    steps = deployment_job['steps']
+    upload = next(step for step in steps if step.get('uses', '').startswith('actions/upload-pages-artifact@'))
+    initial, wait, retry, report = [
+        next(step for step in steps if step.get('name') == name)
+        for name in (
+            'Deploy GitHub Pages site',
+            'Wait for GitHub Pages artifact visibility',
+            'Retry GitHub Pages deployment',
+            'Report failed GitHub Pages deployment',
+        )
+    ]
+
+    assert deployment_job['env']['PAGES_ARTIFACT_NAME'] == 'github-pages-${{ github.run_attempt }}'
+    assert upload['if'] == initial['if'] == "steps.pages.outputs.workflow == 'true'"
+    assert upload['with']['name'] == initial['with']['artifact_name'] == retry['with']['artifact_name']
+    assert [steps.index(step) for step in (initial, wait, retry, report)] == list(
+        range(steps.index(upload) + 1, steps.index(upload) + 5)
+    )
+    assert initial['continue-on-error'] is True
+    assert wait['if'] == "steps.deployment.outcome == 'failure' && steps.deployment.outputs.page_url == ''"
+    assert retry['if'] == "steps.wait_for_pages_artifact.outcome == 'success'"
+    assert retry.get('continue-on-error') is None
+    assert report['if'] == "steps.deployment.outcome == 'failure' && steps.deployment.outputs.page_url != ''"
+    assert report['run'] == 'exit 1'
+    assert 'steps.deployment_retry.outputs.page_url || steps.deployment.outputs.page_url' in deployment_job['environment']['url']
+
+
 def test_native_build_retry_preserves_windows_powershell_and_matrix_completion():
     wheels = workflow('build_wheels.yml')['jobs']['build']
     assert wheels['strategy']['fail-fast'] is False
